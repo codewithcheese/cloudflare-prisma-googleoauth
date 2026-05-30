@@ -1,0 +1,5 @@
+# Copy to `.dev.vars` for local `wrangler dev`. Do NOT commit the real file.
+# Create credentials at https://console.cloud.google.com/apis/credentials
+# (OAuth 2.0 Client ID, type "Web application").
+GOOGLE_CLIENT_ID="your-client-id.apps.googleusercontent.com"
+GOOGLE_CLIENT_SECRET="your-client-secret"

@@ -1,0 +1,40 @@
+// Prisma schema for Cloudflare D1 (SQLite-compatible, edge runtime).
+//
+// Uses the Prisma 7 `prisma-client` generator with `runtime = "cloudflare"`,
+// which emits an edge-compatible client consumed through the D1 driver adapter.
+// See: https://www.prisma.io/docs/guides/cloudflare-d1
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  runtime  = "cloudflare"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+/// An application user, provisioned from their Google account on first login.
+model User {
+  id        String   @id @default(uuid())
+  googleId  String   @unique
+  email     String   @unique
+  name      String?
+  picture   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  sessions Session[]
+}
+
+/// A server-side session. The session id is stored in an httpOnly cookie.
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}

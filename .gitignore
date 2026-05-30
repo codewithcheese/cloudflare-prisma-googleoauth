@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Generated Prisma client
+src/generated/
+
+# Local SQLite database used by the Prisma CLI
+prisma/db.sqlite
+prisma/db.sqlite-journal
+
+# Wrangler local state (incl. local D1 sqlite files) and build output
+.wrangler/
+dist/
+
+# Secrets / local environment
+.env
+.dev.vars
+
+# OS / editor noise
+.DS_Store
+*.log
