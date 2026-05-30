@@ -22,8 +22,8 @@ function html(body: string, init: ResponseInit = {}): Response {
   });
 }
 
-function redirect(location: string, headers: HeadersInit = {}): Response {
-  return new Response(null, { status: 302, headers: { Location: location, ...headers } });
+function redirect(location: string, headers: HeadersInit = {}, status = 302): Response {
+  return new Response(null, { status, headers: { Location: location, ...headers } });
 }
 
 export default {
@@ -31,9 +31,12 @@ export default {
     const url = new URL(request.url);
     const cookies = parseCookies(request.headers.get("Cookie"));
     const prisma = createPrisma(env);
-    // Always release the D1-backed client when the response is done.
+    // Release the D1-backed client when the response is done, and mark every
+    // response uncacheable so authenticated pages and auth redirects (which
+    // carry Set-Cookie) are never stored by browsers or intermediaries.
     const done = (res: Response) => {
       ctx.waitUntil(prisma.$disconnect());
+      res.headers.set("Cache-Control", "no-store");
       return res;
     };
 
@@ -80,8 +83,12 @@ export default {
           redirectUri: url.origin + CALLBACK_PATH,
         });
         const profile = await fetchProfile(accessToken);
-        if (!profile.email) {
-          return done(html(errorPage("Google account has no email."), { status: 400 }));
+        // Identity is the Google `sub`; only trust the email if Google says it
+        // is verified (per Google's Sign-In guidance).
+        if (!profile.email || profile.email_verified !== true) {
+          return done(
+            html(errorPage("Your Google email address is not verified."), { status: 403 }),
+          );
         }
 
         const user = await upsertUser(prisma, profile);
@@ -98,16 +105,21 @@ export default {
       }
 
       // --- Logout: destroy the session and clear the cookie. ---
+      // 303 See Other so the browser follows the redirect with GET, not POST.
       if (url.pathname === "/auth/logout" && request.method === "POST") {
         await destroySession(prisma, cookies[SESSION_COOKIE]);
-        return done(redirect("/", { "Set-Cookie": expireCookie(SESSION_COOKIE) }));
+        return done(
+          redirect("/", { "Set-Cookie": expireCookie(SESSION_COOKIE) }, 303),
+        );
       }
 
       return done(html(errorPage("Not found"), { status: 404 }));
     } catch (err) {
+      // Log the real cause server-side; never leak internal/Google error text.
       console.error(err);
-      const message = err instanceof Error ? err.message : "Unexpected error";
-      return done(html(errorPage(message), { status: 500 }));
+      return done(
+        html(errorPage("Something went wrong. Please try again."), { status: 500 }),
+      );
     }
   },
 } satisfies ExportedHandler<Env>;

@@ -15,10 +15,13 @@ datasource db {
 }
 
 /// An application user, provisioned from their Google account on first login.
+/// Identity is keyed on the Google `sub` (`googleId`), which is unique and never
+/// reused. `email` is profile data only (it can change / be reassigned), so it
+/// is intentionally NOT unique — two Google accounts could surface the same one.
 model User {
   id        String   @id @default(uuid())
   googleId  String   @unique
-  email     String   @unique
+  email     String
   name      String?
   picture   String?
   createdAt DateTime @default(now())

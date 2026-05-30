@@ -111,9 +111,9 @@ npm run deploy     # ship to Cloudflare
 ## Auth flow
 
 1. `GET /auth/login` — generate a random `state`, store it in a short-lived cookie, redirect to Google.
-2. `GET /auth/callback` — verify `state` (CSRF), exchange the `code` for an access token, fetch the user's profile from Google's OpenID userinfo endpoint.
-3. `upsertUser` provisions/updates a `User` row in D1; `createSession` writes a `Session` row and sets the session id in an `httpOnly`, `Secure`, `SameSite=Lax` cookie.
-4. `GET /` reads the session from D1 and renders the dashboard; `POST /auth/logout` deletes the session.
+2. `GET /auth/callback` — verify `state` (CSRF), exchange the `code` for an access token, fetch the profile from Google's OpenID userinfo endpoint, and require `email_verified === true` (else 403).
+3. `upsertUser` provisions/updates a `User` row in D1 — **keyed on the Google `sub`** (`googleId`), the stable identifier Google recommends; email is treated as mutable profile data. `createSession` writes a `Session` row and sets the session id in an `httpOnly`, `Secure`, `SameSite=Lax` cookie.
+4. `GET /` reads the session from D1 and renders the dashboard; `POST /auth/logout` deletes the session and **303**-redirects home. All responses are sent `Cache-Control: no-store`, and unexpected errors return a generic 500 (details are logged, never shown).
 
 ## Testing
 
@@ -134,13 +134,17 @@ What's covered (`test/auth.spec.ts`, `test/unit.spec.ts`):
 
 | Area | Assertion |
 | --- | --- |
-| Home | Login page when signed out; unknown session cookie → signed out (real D1 read) |
-| `/auth/login` | 302 to Google with correct `client_id` / `redirect_uri` / `state`, and a matching `state` cookie |
+| Home | Login page when signed out; unknown session → signed out; `Cache-Control: no-store` |
+| Expired session | Stale session treated as signed out **and the row is lazily deleted** |
+| `/auth/login` | 302 to Google with correct `client_id` / `redirect_uri` / `scope` / `state`, matching `state` cookie |
 | OAuth callback | End-to-end: code→token→userinfo→**user row written to D1**→session row→dashboard renders |
+| Cookie hardening | Session `Set-Cookie` carries `HttpOnly; Secure; SameSite=Lax; Max-Age`; `state` cleared |
 | CSRF | Mismatched `state` → 400, **and Google is never called** |
 | Error param | `?error=access_denied` → 400 without an outbound call |
+| `email_verified=false` | Rejected with 403, **no user provisioned** |
+| Upstream failure | Google token error → generic **500 that leaks no internal detail** |
 | Upsert | Repeat login updates the profile and creates **no duplicate** user |
-| Logout | Session row deleted from D1 and cookie cleared |
+| Logout | **303** redirect, session row deleted from D1, cookie cleared |
 | Unit | Cookie parse/serialize, `buildAuthUrl` params |
 
 CI runs the whole regime (`typecheck` + `test`) on every push/PR via `.github/workflows/ci.yml`.

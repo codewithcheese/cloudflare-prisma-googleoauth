@@ -22,7 +22,4 @@ CREATE TABLE "Session" (
 CREATE UNIQUE INDEX "User_googleId_key" ON "User"("googleId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
-
--- CreateIndex
 CREATE INDEX "Session_userId_idx" ON "Session"("userId");
