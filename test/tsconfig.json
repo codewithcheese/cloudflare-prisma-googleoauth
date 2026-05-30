@@ -1,0 +1,17 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": [
+      "node",
+      "@cloudflare/workers-types/latest",
+      "@cloudflare/vitest-pool-workers/types"
+    ]
+  },
+  "include": [
+    "./**/*.ts",
+    "../src/**/*.ts",
+    "../vitest.config.ts",
+    "../prisma.config.ts"
+  ],
+  "exclude": ["../src/generated"]
+}

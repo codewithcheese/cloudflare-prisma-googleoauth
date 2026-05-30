@@ -115,10 +115,41 @@ npm run deploy     # ship to Cloudflare
 3. `upsertUser` provisions/updates a `User` row in D1; `createSession` writes a `Session` row and sets the session id in an `httpOnly`, `Secure`, `SameSite=Lax` cookie.
 4. `GET /` reads the session from D1 and renders the dashboard; `POST /auth/logout` deletes the session.
 
+## Testing
+
+The goal is **high confidence that the real stack works** — not mocked Prisma, not a fake DB. Tests run with [`@cloudflare/vitest-pool-workers`](https://developers.cloudflare.com/workers/testing/vitest-integration/), which executes them **inside the actual Workers runtime (`workerd` via Miniflare)** against a **real, isolated, in-memory D1** database. So every test exercises the same `Prisma → @prisma/adapter-d1 → D1` path as production.
+
+```bash
+npm test          # run once
+npm run test:watch
+```
+
+How it's wired:
+
+- **`vitest.config.ts`** — the `cloudflareTest()` plugin loads the production `wrangler.jsonc`, binds a fresh D1 as `DB`, and injects test-only Google credentials. `readD1Migrations()` parses `prisma/migrations` into individual statements.
+- **`test/apply-migrations.ts`** — a setup file that runs `applyD1Migrations(env.DB, env.TEST_MIGRATIONS)`, so each test file starts from the real schema. Storage is **isolated per test file**.
+- **Google is mocked at the network boundary** — `vi.spyOn(globalThis, "fetch")` intercepts the token + userinfo calls (the dedicated `fetchMock` was removed in `vitest-pool-workers` 0.16, so we mock `fetch` directly). Any *un-mocked* outbound request throws, so a stray network call fails the test.
+
+What's covered (`test/auth.spec.ts`, `test/unit.spec.ts`):
+
+| Area | Assertion |
+| --- | --- |
+| Home | Login page when signed out; unknown session cookie → signed out (real D1 read) |
+| `/auth/login` | 302 to Google with correct `client_id` / `redirect_uri` / `state`, and a matching `state` cookie |
+| OAuth callback | End-to-end: code→token→userinfo→**user row written to D1**→session row→dashboard renders |
+| CSRF | Mismatched `state` → 400, **and Google is never called** |
+| Error param | `?error=access_denied` → 400 without an outbound call |
+| Upsert | Repeat login updates the profile and creates **no duplicate** user |
+| Logout | Session row deleted from D1 and cookie cleared |
+| Unit | Cookie parse/serialize, `buildAuthUrl` params |
+
+CI runs the whole regime (`typecheck` + `test`) on every push/PR via `.github/workflows/ci.yml`.
+
 ## npm scripts
 
 | Script | Purpose |
 | --- | --- |
+| `npm test` / `npm run test:watch` | Run the Vitest + Workers-pool suite |
 | `npm run dev` | Local Worker via `wrangler dev` |
 | `npm run deploy` | Deploy to Cloudflare |
 | `npm run typecheck` | `tsc --noEmit` |

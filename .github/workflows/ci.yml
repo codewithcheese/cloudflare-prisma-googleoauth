@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # `postinstall` runs `prisma generate`, so the edge client exists before
+      # typecheck and tests. The DATABASE_URL is CLI-only and never used at runtime.
+      - name: Install dependencies
+        run: npm ci
+        env:
+          DATABASE_URL: "file:./db.sqlite"
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Runs the suite inside the real Workers runtime (workerd) against an
+      # isolated in-memory D1, applying prisma/migrations the same way prod does.
+      - name: Test
+        run: npm test
